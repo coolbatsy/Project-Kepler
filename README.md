@@ -12,7 +12,7 @@ KEPLER is designed to address a common learning problem: learners have access to
 
 **Open-source repository:** https://github.com/coolbatsy/Project-Kepler
 
-The current release is a **frontend prototype**. The planned next stage adds a Python/Flask backend, Google Gemini API integration, and MySQL database support.
+The current release is a **full-stack application** deployed on Vercel with a Python/Flask serverless backend, Google Gemini AI Skill-to-Gig mapping, MySQL user persistence, and pixel-art explorer profiles.
 
 ---
 
@@ -163,26 +163,37 @@ The current **AI Skill-to-Gig Mapper** is part of the frontend prototype; the dy
 
 ---
 
-## 7. Technology Stack
+## 7. Technology Stack & Database
 
-### Current Prototype
+### Implemented Stack
 
-- **Frontend:** HTML5, CSS3, Vanilla JavaScript
-- **Deployment:** Vercel
+- **Frontend:** HTML5, CSS3 (Apple Glassmorphism + `JetBrains Mono`), Vanilla JavaScript
+- **Backend:** Python + Flask (`api/index.py`, `api/db.py`) on Vercel Serverless
+- **AI:** Google Gemini API (`gemini-2.0-flash` / `gemini-1.5-flash`) with curated fallback engine
+- **Database:** MySQL 8.0+ via `PyMySQL` (`database/schema.sql`)
+- **Authentication & Profiles:** PBKDF2-SHA256 password hashing, signed `HttpOnly` session cookies, 9 selectable pixel-art avatars (`assets/avatars/`), and a responsive Profile Menu
 
-### Planned Backend & AI
+### Free MySQL Setup on Vercel
 
-- **Backend:** Python + Flask
-- **AI:** Google Gemini API
-- **Database:** MySQL
+Vercel hosts the static frontend and Python serverless API for free. To connect a **100% free MySQL database** (e.g., [TiDB Cloud Serverless](https://tidbcloud.com/) or [Aiven for MySQL](https://aiven.io/mysql)):
+
+1. Create a free MySQL-compatible cluster and database (`kepler_db`).
+2. *(Optional)* Run [`database/schema.sql`](database/schema.sql) — the backend also auto-creates the `users` table on first connection.
+3. Add these Environment Variables in **Vercel → Project Settings → Environment Variables** (or via `vercel env add`):
+   - `MYSQL_HOST` — your MySQL host
+   - `MYSQL_PORT` — port (e.g. `4000` for TiDB Cloud, `3306` for standard MySQL)
+   - `MYSQL_USER` — database username
+   - `MYSQL_PASSWORD` — database password
+   - `MYSQL_DATABASE` — database name (e.g. `kepler_db`)
+   - `AUTH_SECRET` — random secret string for signing session cookies
+   - *(Alternative)* `MYSQL_URL` — full `mysql://user:pass@host:port/db` connection URI
+   - *(Optional)* `GEMINI_API_KEY` — Google Gemini API key for live AI mapping
 
 ### Future Extensions
 
-- User authentication and profiles
-- Learning-progress tracking
-- Personalized recommendations
-- Caching layer
-- Analytics and persistent skill/project/opportunity data
+- Learning-progress tracking and saved skill pathways (`saved_pathways` table in `database/schema.sql`)
+- Personalized recommendations and caching layer
+- Analytics and broader local opportunity integrations
 
 ---
 
@@ -212,11 +223,9 @@ The repository is intended to function as both a project submission and a **publ
 
 ## 10. Project Status
 
-**Current:** Frontend prototype deployed on Vercel and publicly available on GitHub.
+**Current:** Full-stack platform deployed on Vercel with Python/Flask serverless API, Gemini AI Skill-to-Gig Mapper, MySQL user authentication, and pixel-art profile customization.
 
-**Next:** Python/Flask backend + Gemini integration + MySQL database.
-
-**Future:** Persistent user profiles, progress tracking, caching, advanced personalization, analytics, and broader opportunity integrations.
+**Future:** Saved skill pathways (`saved_pathways`), progress tracking, caching, advanced personalization, analytics, and broader opportunity integrations.
 
 ---
 

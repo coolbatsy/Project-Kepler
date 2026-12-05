@@ -3,15 +3,104 @@ import json
 import re
 import requests
 from flask import Flask, request, jsonify, make_response
+from werkzeug.security import generate_password_hash, check_password_hash
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+
+try:
+    from api.db import get_connection, is_db_configured
+except ImportError:
+    from db import get_connection, is_db_configured
 
 app = Flask(__name__)
+
+ALLOWED_AVATARS = [f"avatar-{i:02d}.jpg" for i in range(1, 10)]
+SESSION_COOKIE_NAME = "kepler_session"
+SESSION_MAX_AGE = 60 * 60 * 24 * 7  # 7 days
+USERNAME_REGEX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,23}$")
+
+
+def get_serializer():
+    secret = (
+        os.environ.get("AUTH_SECRET")
+        or os.environ.get("FLASK_SECRET_KEY")
+        or "kepler-dev-secret-change-in-production"
+    )
+    return URLSafeTimedSerializer(secret, salt="kepler-auth-v1")
+
+
+def serialize_user(row):
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "avatar": row["avatar"] if row.get("avatar") in ALLOWED_AVATARS else "avatar-01.jpg",
+        "created_at": row["created_at"].isoformat() if row.get("created_at") else None,
+    }
+
+
+def set_session_cookie(response, user_row):
+    token = get_serializer().dumps({"uid": user_row["id"], "u": user_row["username_lower"]})
+    is_prod = bool(os.environ.get("VERCEL") or request.is_secure)
+    response.set_cookie(
+        SESSION_COOKIE_NAME,
+        token,
+        max_age=SESSION_MAX_AGE,
+        httponly=True,
+        samesite="Lax",
+        secure=is_prod,
+        path="/",
+    )
+    return response
+
+
+def clear_session_cookie(response):
+    is_prod = bool(os.environ.get("VERCEL") or request.is_secure)
+    response.set_cookie(
+        SESSION_COOKIE_NAME,
+        "",
+        max_age=0,
+        httponly=True,
+        samesite="Lax",
+        secure=is_prod,
+        path="/",
+    )
+    return response
+
+
+def get_current_user_row():
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
+        return None
+    try:
+        data = get_serializer().loads(token, max_age=SESSION_MAX_AGE)
+    except (BadSignature, SignatureExpired):
+        return None
+
+    uid = data.get("uid")
+    if not uid or not is_db_configured():
+        return None
+
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, username, username_lower, avatar, created_at FROM users WHERE id = %s LIMIT 1",
+                (uid,),
+            )
+            return cur.fetchone()
+    finally:
+        conn.close()
 
 # --- CORS Helper ---
 @app.after_request
 def add_cors_headers(response):
-    response.headers['Access-Control-Allow-Origin'] = '*'
+    origin = request.headers.get('Origin')
+    if origin:
+        response.headers['Access-Control-Allow-Origin'] = origin
+        response.headers['Access-Control-Allow-Credentials'] = 'true'
+    else:
+        response.headers['Access-Control-Allow-Origin'] = '*'
     response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, x-gemini-api-key'
-    response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+    response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PATCH, OPTIONS'
     return response
 
 @app.route('/', defaults={'path': ''}, methods=['OPTIONS'])
@@ -22,12 +111,210 @@ def handle_options(path):
 
 @app.route('/api/health', methods=['GET'])
 def health():
+    db_configured = is_db_configured()
+    db_connected = False
+    db_error = None
+    if db_configured:
+        try:
+            conn = get_connection()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT 1")
+                db_connected = True
+            finally:
+                conn.close()
+        except Exception as exc:
+            db_error = str(exc)[:160]
+
     return jsonify({
         "status": "healthy",
-        "service": "KEPLER AI Engine",
+        "service": "KEPLER AI & Auth Engine",
         "runtime": "Python & Flask on Vercel Serverless",
-        "gemini_env_configured": bool(os.environ.get("GEMINI_API_KEY"))
+        "gemini_env_configured": bool(os.environ.get("GEMINI_API_KEY")),
+        "mysql_configured": db_configured,
+        "mysql_connected": db_connected,
+        "mysql_error": db_error,
     })
+
+
+# --- Authentication & Profile Endpoints ---
+@app.route('/api/auth/signup', methods=['POST'])
+def auth_signup():
+    if not is_db_configured():
+        return jsonify({
+            "success": False,
+            "error": "MySQL database is not configured yet. Set MYSQL_HOST, MYSQL_USER, MYSQL_PASSWORD, and MYSQL_DATABASE in Vercel."
+        }), 503
+
+    data = request.get_json(silent=True) or {}
+    username = (data.get("username") or "").strip()
+    password = data.get("password") or ""
+    avatar = (data.get("avatar") or "avatar-01.jpg").strip()
+
+    if not USERNAME_REGEX.match(username):
+        return jsonify({
+            "success": False,
+            "error": "Username must be 3-24 characters, start with a letter or number, and use only letters, numbers, '.', '_', or '-'."
+        }), 400
+
+    if len(password) < 6 or len(password) > 128:
+        return jsonify({
+            "success": False,
+            "error": "Password must be between 6 and 128 characters."
+        }), 400
+
+    if avatar not in ALLOWED_AVATARS:
+        return jsonify({
+            "success": False,
+            "error": "Please choose one of the provided pixel avatars."
+        }), 400
+
+    username_lower = username.lower()
+    password_hash = generate_password_hash(password, method="pbkdf2:sha256")
+
+    try:
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id FROM users WHERE username_lower = %s LIMIT 1",
+                    (username_lower,),
+                )
+                if cur.fetchone():
+                    return jsonify({
+                        "success": False,
+                        "error": "Username is already taken. Try another one."
+                    }), 409
+
+                cur.execute(
+                    "INSERT INTO users (username, username_lower, password_hash, avatar, last_login_at) "
+                    "VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)",
+                    (username, username_lower, password_hash, avatar),
+                )
+                user_id = cur.lastrowid
+                cur.execute(
+                    "SELECT id, username, username_lower, avatar, created_at FROM users WHERE id = %s LIMIT 1",
+                    (user_id,),
+                )
+                user_row = cur.fetchone()
+        finally:
+            conn.close()
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Database error: {str(exc)[:140]}"}), 500
+
+    resp = make_response(jsonify({
+        "success": True,
+        "user": serialize_user(user_row),
+    }), 201)
+    return set_session_cookie(resp, user_row)
+
+
+@app.route('/api/auth/login', methods=['POST'])
+def auth_login():
+    if not is_db_configured():
+        return jsonify({
+            "success": False,
+            "error": "MySQL database is not configured yet. Set MYSQL_HOST, MYSQL_USER, MYSQL_PASSWORD, and MYSQL_DATABASE in Vercel."
+        }), 503
+
+    data = request.get_json(silent=True) or {}
+    username = (data.get("username") or "").strip()
+    password = data.get("password") or ""
+
+    if not username or not password:
+        return jsonify({"success": False, "error": "Username and password are required."}), 400
+
+    try:
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id, username, username_lower, password_hash, avatar, created_at "
+                    "FROM users WHERE username_lower = %s LIMIT 1",
+                    (username.lower(),),
+                )
+                user_row = cur.fetchone()
+                if not user_row or not check_password_hash(user_row["password_hash"], password):
+                    return jsonify({"success": False, "error": "Invalid username or password."}), 401
+
+                cur.execute(
+                    "UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = %s",
+                    (user_row["id"],),
+                )
+        finally:
+            conn.close()
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Database error: {str(exc)[:140]}"}), 500
+
+    resp = make_response(jsonify({
+        "success": True,
+        "user": serialize_user(user_row),
+    }), 200)
+    return set_session_cookie(resp, user_row)
+
+
+@app.route('/api/auth/logout', methods=['POST'])
+def auth_logout():
+    resp = make_response(jsonify({"success": True}), 200)
+    return clear_session_cookie(resp)
+
+
+@app.route('/api/auth/me', methods=['GET'])
+def auth_me():
+    try:
+        user_row = get_current_user_row()
+    except Exception as exc:
+        return jsonify({"authenticated": False, "user": None, "error": str(exc)[:120]}), 200
+
+    if not user_row:
+        return jsonify({"authenticated": False, "user": None}), 200
+
+    return jsonify({
+        "authenticated": True,
+        "user": serialize_user(user_row),
+    }), 200
+
+
+@app.route('/api/profile/avatar', methods=['PATCH', 'POST'])
+def update_avatar():
+    if not is_db_configured():
+        return jsonify({"success": False, "error": "MySQL database is not configured."}), 503
+
+    try:
+        user_row = get_current_user_row()
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Database error: {str(exc)[:140]}"}), 500
+
+    if not user_row:
+        return jsonify({"success": False, "error": "Authentication required."}), 401
+
+    data = request.get_json(silent=True) or {}
+    avatar = (data.get("avatar") or "").strip()
+    if avatar not in ALLOWED_AVATARS:
+        return jsonify({"success": False, "error": "Invalid avatar selection."}), 400
+
+    try:
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE users SET avatar = %s WHERE id = %s",
+                    (avatar, user_row["id"]),
+                )
+                cur.execute(
+                    "SELECT id, username, username_lower, avatar, created_at FROM users WHERE id = %s LIMIT 1",
+                    (user_row["id"],),
+                )
+                updated_row = cur.fetchone()
+        finally:
+            conn.close()
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Database error: {str(exc)[:140]}"}), 500
+
+    return jsonify({
+        "success": True,
+        "user": serialize_user(updated_row),
+    }), 200
 
 def call_gemini(topic, api_key):
     """Calls Google Gemini API (gemini-2.0-flash or gemini-1.5-flash) on free tier"""

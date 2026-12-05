@@ -589,4 +589,328 @@ document.addEventListener("DOMContentLoaded", () => {
         mapperResults.classList.remove("hidden");
         mapperResults.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
+
+    // --- 10. Authentication, Avatar Picker & Profile Menu ---
+    const AVATAR_FILES = Array.from({ length: 9 }, (_, i) => `avatar-${String(i + 1).padStart(2, "0")}.jpg`);
+    const openAuthBtn = document.getElementById("open-auth-btn");
+    const sidebarAuthBtn = document.getElementById("sidebar-auth-btn");
+    const profileTriggerBtn = document.getElementById("profile-trigger-btn");
+    const profileMenu = document.getElementById("profile-menu");
+    const profileMenuClose = document.getElementById("profile-menu-close");
+    const dockAvatarImg = document.getElementById("dock-avatar-img");
+    const dockUsername = document.getElementById("dock-username");
+    const profileMenuAvatar = document.getElementById("profile-menu-avatar");
+    const profileMenuUsername = document.getElementById("profile-menu-username");
+    const profileAvatarGrid = document.getElementById("profile-avatar-grid");
+    const profileSaveStatus = document.getElementById("profile-save-status");
+    const logoutBtn = document.getElementById("logout-btn");
+
+    const authModal = document.getElementById("auth-modal");
+    const authModalBackdrop = document.getElementById("auth-modal-backdrop");
+    const authCloseBtn = document.getElementById("auth-close-btn");
+    const authTabs = document.querySelectorAll(".auth-tab");
+    const loginForm = document.getElementById("login-form");
+    const signupForm = document.getElementById("signup-form");
+    const signupAvatarGrid = document.getElementById("signup-avatar-grid");
+    const authFeedback = document.getElementById("auth-feedback");
+
+    let currentUser = null;
+    let selectedSignupAvatar = AVATAR_FILES[0];
+
+    function avatarSrc(filename) {
+        return `assets/avatars/${filename || AVATAR_FILES[0]}`;
+    }
+
+    function showAuthFeedback(message, type = "error") {
+        if (!authFeedback) return;
+        authFeedback.textContent = message;
+        authFeedback.className = `auth-feedback ${type}`;
+    }
+
+    function clearAuthFeedback() {
+        if (!authFeedback) return;
+        authFeedback.textContent = "";
+        authFeedback.className = "auth-feedback hidden";
+    }
+
+    function renderAvatarGrid(container, activeAvatar, onSelect) {
+        if (!container) return;
+        container.innerHTML = "";
+        AVATAR_FILES.forEach((file, idx) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `avatar-option${file === activeAvatar ? " selected" : ""}`;
+            btn.setAttribute("aria-label", `Select pixel avatar ${idx + 1}`);
+            btn.dataset.avatar = file;
+            btn.innerHTML = `<img src="${avatarSrc(file)}" alt="Pixel Avatar ${idx + 1}" loading="lazy">`;
+            btn.addEventListener("click", () => onSelect(file));
+            container.appendChild(btn);
+        });
+    }
+
+    function highlightAvatarInGrid(container, activeAvatar) {
+        if (!container) return;
+        container.querySelectorAll(".avatar-option").forEach(btn => {
+            btn.classList.toggle("selected", btn.dataset.avatar === activeAvatar);
+        });
+    }
+
+    function updateAuthUI(user) {
+        currentUser = user;
+        if (user) {
+            const src = avatarSrc(user.avatar);
+            if (openAuthBtn) openAuthBtn.classList.add("hidden");
+            if (profileTriggerBtn) profileTriggerBtn.classList.remove("hidden");
+            if (dockAvatarImg) dockAvatarImg.src = src;
+            if (dockUsername) dockUsername.textContent = `@${user.username}`;
+            if (profileMenuAvatar) profileMenuAvatar.src = src;
+            if (profileMenuUsername) profileMenuUsername.textContent = `@${user.username}`;
+            if (sidebarAuthBtn) {
+                sidebarAuthBtn.innerHTML = `<i class="fa-solid fa-id-badge"></i> <span>@${user.username}</span>`;
+            }
+            highlightAvatarInGrid(profileAvatarGrid, user.avatar);
+        } else {
+            if (openAuthBtn) openAuthBtn.classList.remove("hidden");
+            if (profileTriggerBtn) profileTriggerBtn.classList.add("hidden");
+            closeProfileMenu();
+            if (sidebarAuthBtn) {
+                sidebarAuthBtn.innerHTML = `<i class="fa-solid fa-user-astronaut"></i> <span>Sign In / Up</span>`;
+            }
+        }
+    }
+
+    function switchAuthTab(mode) {
+        clearAuthFeedback();
+        authTabs.forEach(tab => {
+            const isActive = tab.dataset.authMode === mode;
+            tab.classList.toggle("active", isActive);
+            tab.setAttribute("aria-selected", isActive ? "true" : "false");
+        });
+        if (mode === "signup") {
+            if (loginForm) loginForm.classList.add("hidden");
+            if (signupForm) signupForm.classList.remove("hidden");
+        } else {
+            if (signupForm) signupForm.classList.add("hidden");
+            if (loginForm) loginForm.classList.remove("hidden");
+        }
+    }
+
+    function openAuthModal(mode = "login") {
+        if (!authModal) return;
+        switchAuthTab(mode);
+        authModal.classList.remove("hidden");
+        const firstInput = mode === "signup"
+            ? document.getElementById("signup-username")
+            : document.getElementById("login-username");
+        if (firstInput) setTimeout(() => firstInput.focus(), 50);
+    }
+
+    function closeAuthModal() {
+        if (!authModal) return;
+        authModal.classList.add("hidden");
+        clearAuthFeedback();
+    }
+
+    function openProfileMenu() {
+        if (!profileMenu || !profileTriggerBtn) return;
+        profileMenu.classList.remove("hidden");
+        profileTriggerBtn.setAttribute("aria-expanded", "true");
+    }
+
+    function closeProfileMenu() {
+        if (!profileMenu || !profileTriggerBtn) return;
+        profileMenu.classList.add("hidden");
+        profileTriggerBtn.setAttribute("aria-expanded", "false");
+    }
+
+    // Initialize both avatar grids
+    renderAvatarGrid(signupAvatarGrid, selectedSignupAvatar, (file) => {
+        selectedSignupAvatar = file;
+        highlightAvatarInGrid(signupAvatarGrid, file);
+    });
+
+    renderAvatarGrid(profileAvatarGrid, AVATAR_FILES[0], async (file) => {
+        if (!currentUser || file === currentUser.avatar) return;
+        const previousAvatar = currentUser.avatar;
+        // Optimistic update
+        currentUser.avatar = file;
+        updateAuthUI(currentUser);
+        if (profileSaveStatus) {
+            profileSaveStatus.textContent = "Saving...";
+            profileSaveStatus.className = "profile-save-status";
+        }
+        try {
+            const res = await fetch("/api/profile/avatar", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                credentials: "same-origin",
+                body: JSON.stringify({ avatar: file }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.error || "Could not update avatar.");
+            }
+            updateAuthUI(data.user);
+            if (profileSaveStatus) {
+                profileSaveStatus.textContent = "Saved!";
+                setTimeout(() => {
+                    if (profileSaveStatus.textContent === "Saved!") profileSaveStatus.textContent = "";
+                }, 2000);
+            }
+        } catch (err) {
+            currentUser.avatar = previousAvatar;
+            updateAuthUI(currentUser);
+            if (profileSaveStatus) {
+                profileSaveStatus.textContent = err.message || "Save failed";
+                profileSaveStatus.className = "profile-save-status error";
+            }
+        }
+    });
+
+    // Wire triggers
+    if (openAuthBtn) openAuthBtn.addEventListener("click", () => openAuthModal("login"));
+    if (sidebarAuthBtn) {
+        sidebarAuthBtn.addEventListener("click", () => {
+            if (window.innerWidth <= 768) closeMobileSidebar();
+            if (currentUser) openProfileMenu();
+            else openAuthModal("login");
+        });
+    }
+    if (profileTriggerBtn) {
+        profileTriggerBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (profileMenu && profileMenu.classList.contains("hidden")) openProfileMenu();
+            else closeProfileMenu();
+        });
+    }
+    if (profileMenuClose) profileMenuClose.addEventListener("click", closeProfileMenu);
+    if (authCloseBtn) authCloseBtn.addEventListener("click", closeAuthModal);
+    if (authModalBackdrop) authModalBackdrop.addEventListener("click", closeAuthModal);
+
+    authTabs.forEach(tab => {
+        tab.addEventListener("click", () => switchAuthTab(tab.dataset.authMode));
+    });
+
+    // Password visibility toggles
+    document.querySelectorAll(".toggle-pw-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const target = document.getElementById(btn.dataset.target);
+            if (!target) return;
+            const show = target.type === "password";
+            target.type = show ? "text" : "password";
+            const icon = btn.querySelector("i");
+            if (icon) icon.className = show ? "fa-regular fa-eye-slash" : "fa-regular fa-eye";
+        });
+    });
+
+    // Close profile menu on outside click & Escape key
+    document.addEventListener("click", (e) => {
+        if (profileMenu && !profileMenu.classList.contains("hidden")) {
+            const dock = document.getElementById("user-dock");
+            if (dock && !dock.contains(e.target)) closeProfileMenu();
+        }
+    });
+
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+            if (authModal && !authModal.classList.contains("hidden")) closeAuthModal();
+            if (profileMenu && !profileMenu.classList.contains("hidden")) closeProfileMenu();
+        }
+    });
+
+    // Login Submit
+    if (loginForm) {
+        loginForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            clearAuthFeedback();
+            const submitBtn = document.getElementById("login-submit-btn");
+            const username = document.getElementById("login-username").value.trim();
+            const password = document.getElementById("login-password").value;
+
+            if (submitBtn) submitBtn.disabled = true;
+            try {
+                const res = await fetch("/api/auth/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    credentials: "same-origin",
+                    body: JSON.stringify({ username, password }),
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    throw new Error(data.error || "Sign in failed.");
+                }
+                updateAuthUI(data.user);
+                loginForm.reset();
+                closeAuthModal();
+            } catch (err) {
+                showAuthFeedback(err.message || "Unable to sign in.", "error");
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+    }
+
+    // Sign Up Submit
+    if (signupForm) {
+        signupForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            clearAuthFeedback();
+            const submitBtn = document.getElementById("signup-submit-btn");
+            const username = document.getElementById("signup-username").value.trim();
+            const password = document.getElementById("signup-password").value;
+
+            if (submitBtn) submitBtn.disabled = true;
+            try {
+                const res = await fetch("/api/auth/signup", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    credentials: "same-origin",
+                    body: JSON.stringify({
+                        username,
+                        password,
+                        avatar: selectedSignupAvatar,
+                    }),
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    throw new Error(data.error || "Account creation failed.");
+                }
+                updateAuthUI(data.user);
+                signupForm.reset();
+                closeAuthModal();
+            } catch (err) {
+                showAuthFeedback(err.message || "Unable to create account.", "error");
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+    }
+
+    // Logout
+    if (logoutBtn) {
+        logoutBtn.addEventListener("click", async () => {
+            try {
+                await fetch("/api/auth/logout", {
+                    method: "POST",
+                    credentials: "same-origin",
+                });
+            } finally {
+                updateAuthUI(null);
+            }
+        });
+    }
+
+    // Restore active session on load
+    (async function restoreSession() {
+        try {
+            const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.authenticated && data.user) {
+                updateAuthUI(data.user);
+            }
+        } catch {
+            // Silent when offline/static preview
+        }
+    })();
 });

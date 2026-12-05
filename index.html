@@ -17,6 +17,49 @@
         <i class="fa-solid fa-bars"></i>
     </button>
 
+    <!-- Top-Right User Auth / Profile Dock -->
+    <div id="user-dock" class="user-dock">
+        <button id="open-auth-btn" class="user-pill-btn" type="button">
+            <i class="fa-solid fa-user-astronaut"></i>
+            <span>Sign In</span>
+        </button>
+
+        <button id="profile-trigger-btn" class="user-pill-btn profile-pill hidden" type="button" aria-expanded="false" aria-controls="profile-menu">
+            <img id="dock-avatar-img" src="assets/avatars/avatar-01.jpg" alt="User avatar" class="pill-avatar">
+            <span id="dock-username" class="pill-username">@user</span>
+            <i class="fa-solid fa-chevron-down pill-chevron"></i>
+        </button>
+
+        <!-- Profile Menu Dropdown -->
+        <div id="profile-menu" class="profile-menu hidden" role="dialog" aria-label="User Profile Menu">
+            <div class="profile-menu-header">
+                <img id="profile-menu-avatar" src="assets/avatars/avatar-01.jpg" alt="Selected avatar" class="profile-avatar-lg">
+                <div class="profile-identity">
+                    <span class="profile-badge">// EXPLORER</span>
+                    <h3 id="profile-menu-username">@user</h3>
+                </div>
+                <button id="profile-menu-close" class="icon-btn" type="button" aria-label="Close profile menu">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="profile-avatar-section">
+                <div class="profile-section-label">
+                    <span>Change Avatar</span>
+                    <span id="profile-save-status" class="profile-save-status"></span>
+                </div>
+                <div id="profile-avatar-grid" class="avatar-grid avatar-grid-compact"></div>
+            </div>
+
+            <div class="profile-menu-footer">
+                <button id="logout-btn" class="logout-btn" type="button">
+                    <i class="fa-solid fa-right-from-bracket"></i>
+                    <span>Sign Out</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <div class="app-container">
         <!-- Frosted Glass Apple-Style Sidebar -->
         <nav class="sidebar" id="sidebar">
@@ -52,6 +95,9 @@
             </ul>
 
             <div class="sidebar-bottom">
+                <button id="sidebar-auth-btn" class="subtle-btn" type="button">
+                    <i class="fa-solid fa-user-astronaut"></i> <span>Sign In / Up</span>
+                </button>
                 <button id="theme-toggle" class="subtle-btn">
                     <i class="fa-solid fa-moon"></i> <span>Dark Mode</span>
                 </button>
@@ -374,6 +420,92 @@
 
         </main>
     </div>
+
+    <!-- Login / Sign Up Modal -->
+    <div id="auth-modal" class="auth-modal hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+        <div id="auth-modal-backdrop" class="auth-modal-backdrop"></div>
+        <div class="auth-card">
+            <div class="auth-card-header">
+                <div class="auth-brand">
+                    <i class="fa-solid fa-satellite"></i>
+                    <span>KEPLER // AUTH</span>
+                </div>
+                <button id="auth-close-btn" class="icon-btn" type="button" aria-label="Close authentication modal">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <h2 id="auth-modal-title" class="auth-title">Access Mission Control</h2>
+            <p class="auth-subtitle">Sign in or create your KEPLER explorer profile.</p>
+
+            <div class="auth-tabs" role="tablist">
+                <button id="tab-btn-login" class="auth-tab active" type="button" role="tab" aria-selected="true" data-auth-mode="login">Login</button>
+                <button id="tab-btn-signup" class="auth-tab" type="button" role="tab" aria-selected="false" data-auth-mode="signup">Sign Up</button>
+            </div>
+
+            <div id="auth-feedback" class="auth-feedback hidden" role="alert"></div>
+
+            <!-- Login Form -->
+            <form id="login-form" class="auth-form" autocomplete="on">
+                <div class="auth-field">
+                    <label for="login-username">Username</label>
+                    <div class="auth-input-wrap">
+                        <i class="fa-solid fa-at"></i>
+                        <input id="login-username" name="username" type="text" placeholder="explorer_name" autocomplete="username" required maxlength="24">
+                    </div>
+                </div>
+
+                <div class="auth-field">
+                    <label for="login-password">Password</label>
+                    <div class="auth-input-wrap">
+                        <i class="fa-solid fa-lock"></i>
+                        <input id="login-password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required minlength="6" maxlength="128">
+                        <button type="button" class="toggle-pw-btn" data-target="login-password" aria-label="Toggle password visibility">
+                            <i class="fa-regular fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button id="login-submit-btn" type="submit" class="un-button auth-submit-btn">
+                    <i class="fa-solid fa-right-to-bracket"></i>
+                    <span>Sign In</span>
+                </button>
+            </form>
+
+            <!-- Sign Up Form -->
+            <form id="signup-form" class="auth-form hidden" autocomplete="on">
+                <div class="auth-field">
+                    <label for="signup-username">Username <span class="field-hint">(3-24 chars)</span></label>
+                    <div class="auth-input-wrap">
+                        <i class="fa-solid fa-at"></i>
+                        <input id="signup-username" name="username" type="text" placeholder="choose_username" autocomplete="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,23}">
+                    </div>
+                </div>
+
+                <div class="auth-field">
+                    <label for="signup-password">Password <span class="field-hint">(min 6 chars)</span></label>
+                    <div class="auth-input-wrap">
+                        <i class="fa-solid fa-lock"></i>
+                        <input id="signup-password" name="password" type="password" placeholder="Create a password" autocomplete="new-password" required minlength="6" maxlength="128">
+                        <button type="button" class="toggle-pw-btn" data-target="signup-password" aria-label="Toggle password visibility">
+                            <i class="fa-regular fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="auth-field">
+                    <label>Choose Your Pixel Avatar</label>
+                    <div id="signup-avatar-grid" class="avatar-grid"></div>
+                </div>
+
+                <button id="signup-submit-btn" type="submit" class="un-button auth-submit-btn">
+                    <i class="fa-solid fa-user-plus"></i>
+                    <span>Create Account</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
     <script src="js/script.js"></script>
 </body>
 </html>
