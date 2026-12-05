@@ -7,10 +7,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const sidebarOverlay = document.getElementById("sidebar-overlay");
     const mobileMenuBtn = document.getElementById("mobile-menu-btn");
     const sidebarCloseBtn = document.getElementById("sidebar-close-btn");
-    const autohideToggle = document.getElementById("autohide-toggle");
-    const hoverZone = document.querySelector(".hover-trigger-zone");
-    const appContainer = document.querySelector(".app-container");
-    const contentArea = document.querySelector(".content-area");
 
     // --- 2. Mobile Sidebar Helper Functions ---
     function openMobileSidebar() {
@@ -62,39 +58,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    // --- 5. Sidebar Auto-Hide (Desktop) ---
-    if (autohideToggle && sidebar && appContainer) {
-        autohideToggle.addEventListener("change", (e) => {
-            if (e.target.checked) {
-                sidebar.classList.add("autohide");
-            } else {
-                sidebar.classList.remove("autohide");
-                appContainer.classList.remove("hovered");
-            }
-        });
-
-        if (hoverZone) {
-            hoverZone.addEventListener("mouseenter", () => {
-                if (sidebar.classList.contains("autohide")) {
-                    appContainer.classList.add("hovered");
-                }
-            });
-        }
-
-        sidebar.addEventListener("mouseleave", () => {
-            appContainer.classList.remove("hovered");
-        });
-
-        if (contentArea) {
-            contentArea.addEventListener("mouseenter", () => {
-                if (sidebar.classList.contains("autohide")) {
-                    appContainer.classList.remove("hovered");
-                }
-            });
-        }
-    }
-
-    // --- 6. Mobile Sidebar Controls ---
+    // --- 5. Mobile Sidebar Controls ---
     if (mobileMenuBtn) {
         mobileMenuBtn.addEventListener("click", openMobileSidebar);
     }
@@ -113,7 +77,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    // --- 7. Advanced Multi-Typewriter Logic ---
+    // --- 6. Advanced Multi-Typewriter Logic ---
     class Typewriter {
         constructor(elementId, phrases) {
             this.element = document.getElementById(elementId);
